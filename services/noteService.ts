@@ -1,5 +1,5 @@
 import type { Notes } from "@/types/notes";
-import { ID } from "react-native-appwrite";
+import { ID, Query } from "react-native-appwrite";
 import databaseService from "./databaseService";
 
 // Appwrite database and table IDs
@@ -7,33 +7,56 @@ const databaseId = process.env.EXPO_PUBLIC_APPWRITE_DB_ID;
 const tableId = process.env.EXPO_PUBLIC_APPWRITE_TABLE_NOTES_ID;
 
 const noteService = {
-  getNotes: async (): Promise<{ data: Notes } | { error: string }> => {
+  getNotes: async (
+    userId: string,
+  ): Promise<{ data: Notes; error: string | null }> => {
     if (!databaseId || !tableId) {
       const msg = "Missing Appwrite database or table ID in environment.";
       console.error(msg);
-      return { error: msg };
+      return { data: [], error: msg };
     }
 
-    const response = await databaseService.listDocuments(databaseId, tableId);
+    if (!userId) {
+      const msg = "User ID is required to fetch notes.";
 
-    if ("error" in response) {
-      console.error("Error fetching notes:", response.error);
-      return { error: response.error };
+      console.error(msg);
+
+      return { data: [], error: msg };
     }
 
-    const notes: Notes = response.documents.map((doc: any, idx: number) => ({
-      $id: doc.$id ?? doc.id ?? String(idx),
-      text:
-        typeof doc.text === "string"
-          ? doc.text
-          : (doc.content ?? JSON.stringify(doc)),
-    }));
+    try {
+      const response = await databaseService.listDocuments(
+        databaseId,
+        tableId,
+        [Query.equal("user_id", userId)],
+      );
 
-    return { data: notes };
+      if (response?.error) {
+        console.error("Error fetching notes:", response.error);
+        return { data: [], error: response.error };
+      }
+
+      const notes: Notes = (response as any).data.map(
+        (doc: any, idx: number) => ({
+          $id: doc.$id ?? doc.id ?? String(idx),
+          text:
+            typeof doc.text === "string"
+              ? doc.text
+              : (doc.content ?? JSON.stringify(doc)),
+        }),
+      );
+
+      return { data: notes, error: null };
+    } catch (error: any) {
+      console.error("Error fetching notes:", error);
+
+      return { data: [], error: error.message || "Failed to fetch notes." };
+    }
   },
   addNote: async (
+    userId: string,
     text: string | null,
-  ): Promise<{ data: any } | { error: string }> => {
+  ): Promise<{ data: any; error: string | null } | { error: string }> => {
     if (!databaseId || !tableId) {
       const msg = "Missing Appwrite database or table ID in environment.";
       console.error(msg);
@@ -49,6 +72,7 @@ const noteService = {
     const data = {
       text,
       createdAt: new Date().toISOString(),
+      user_id: userId,
     };
 
     const response = await databaseService.createDocument(
@@ -58,18 +82,18 @@ const noteService = {
       ID.unique(),
     );
 
-    if ("error" in response) {
+    if (response?.error) {
       console.error("Error adding note:", response.error);
 
       return { error: response.error };
     }
 
-    return { data: response.data };
+    return { data: response.data, error: null };
   },
   updateNote: async (
     noteId: string,
     newText: string,
-  ): Promise<{ data: any } | { error: string }> => {
+  ): Promise<{ data: any; error: string | null } | { error: string }> => {
     if (!databaseId || !tableId) {
       const msg = "Missing Appwrite database or table ID in environment.";
       console.error(msg);
@@ -94,13 +118,13 @@ const noteService = {
       data,
     );
 
-    if ("error" in response) {
+    if (response?.error) {
       console.error("Error updating note:", response.error);
 
-      return { error: response.error };
+      return { data: null, error: response.error };
     }
 
-    return { data: response.data };
+    return { data: response.data, error: null };
   },
   deleteNote: async (
     noteId: string,
@@ -123,7 +147,7 @@ const noteService = {
       noteId,
     );
 
-    if ("error" in response) {
+    if ("error" in response && response.error) {
       console.error("Error deleting note:", response.error);
 
       return { error: response.error };

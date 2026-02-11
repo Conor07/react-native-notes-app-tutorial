@@ -1,21 +1,27 @@
 import { database } from "./appwrite";
 
-type ListResponse = { documents: any[] } | { error: string };
+type ListResponse = { data: any[]; error: string | null };
 
 const databaseService = {
   listDocuments: async (
     databaseId: string,
     tableId: string,
+    queries: any[] = [],
   ): Promise<ListResponse> => {
     try {
-      const response = await database.listDocuments(databaseId, tableId);
+      const response = await database.listDocuments(
+        databaseId,
+        tableId,
+        queries,
+      );
 
-      return { documents: response.documents ?? [] };
+      return { data: response.documents ?? [], error: null };
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
+
       console.error("Error fetching documents:", message);
 
-      return { error: message };
+      return { data: [], error: message };
     }
   },
   createDocument: async (
